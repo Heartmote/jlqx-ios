@@ -9,17 +9,11 @@ workflows:
     max_build_duration: 45
     environment:
       xcode: latest
-      vars:
-        XCODEGEN_VERSION: "2.49.0"
     scripts:
-      - name: Install XcodeGen (prebuilt)
+      - name: Install XcodeGen
         script: |
-          curl -sL -o /tmp/xcodegen.zip \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
-          unzip -q -o /tmp/xcodegen.zip -d /tmp/xg
-          BIN=$(find /tmp/xg -type f -name xcodegen -perm +111 | head -1)
-          sudo cp "$BIN" /usr/local/bin/xcodegen
-          sudo chmod +x /usr/local/bin/xcodegen
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew install xcodegen
           xcodegen --version
           xcodegen generate
       - name: Build unsigned .ipa
@@ -50,8 +44,6 @@ workflows:
     max_build_duration: 45
     environment:
       xcode: latest
-      vars:
-        XCODEGEN_VERSION: "2.49.0"
     scripts:
       - name: Install XcodeGen (prebuilt)
         script: |

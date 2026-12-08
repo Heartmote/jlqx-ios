@@ -11,6 +11,10 @@ targets:
       - JlqxIOS
     settings:
       base:
+        # 显式写死产物名：某些 XcodeGen 版本在未指定时会把 PRODUCT_NAME 解析成空，
+        # 导致 xcodebuild 生成 "Release-iphoneos/.app" 并报 Multiple commands produce 错误。
+        PRODUCT_NAME: JlqxIOS
+        EXECUTABLE_NAME: JlqxIOS
         PRODUCT_BUNDLE_IDENTIFIER: com.jlqx.app
         MARKETING_VERSION: 0.99
         CURRENT_PROJECT_VERSION: 102
