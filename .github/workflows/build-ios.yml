@@ -6,7 +6,10 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macos-15 = arm64，免费额度长期容量紧张（官方 notice 明说 queue times 长），
+    # 抢不到机器就报 "not acquired by Runner of type hosted"。改 intel 机型绕开。
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
