@@ -13,12 +13,10 @@ jobs:
       - name: Generate Xcode project (XcodeGen)
         run: |
           brew install xcodegen
-          cd JlqxIOS
           xcodegen generate
 
       - name: Build unsigned .ipa
         run: |
-          cd JlqxIOS
           xcodebuild -project JlqxIOS.xcodeproj \
             -scheme JlqxIOS \
             -configuration Release \
@@ -30,7 +28,6 @@ jobs:
 
       - name: Package .ipa
         run: |
-          cd JlqxIOS
           APP=$(find ~/Library/Developer/Xcode/DerivedData -name 'JlqxIOS.app' -path '*Release-iphoneos*' | head -1)
           mkdir -p Payload
           cp -R "$APP" Payload/
@@ -40,4 +37,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: JlqxIOS-unsigned
-          path: JlqxIOS/JlqxIOS-unsigned.ipa
+          path: JlqxIOS-unsigned.ipa
