@@ -151,6 +151,86 @@ final class AppState: ObservableObject {
         orderId = ""
     }
 
+    // MARK: - 令牌登录（对齐 Android saveToken）
+    /// 支持两种粘贴：纯 accessToken，或整段 JSON（含 accessToken/refreshToken/pin）
+    func applyToken(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            show("请先填入你自己的登录令牌", ok: false)
+            return
+        }
+
+        var token = text
+        var refresh = ""
+        var pin = ""
+
+        // 尝试按 JSON 解析（整段粘贴场景）
+        if let data = text.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            token = (obj["accessToken"] as? String) ?? (obj["token"] as? String) ?? ""
+            refresh = (obj["refreshToken"] as? String) ?? ""
+            pin = (obj["pin"] as? String) ?? (obj["userPin"] as? String) ?? ""
+        }
+
+        guard !token.isEmpty else {
+            show("令牌为空或格式不对", ok: false)
+            return
+        }
+
+        JlqxApi.shared.accessToken = token
+        Prefs.shared.token = token
+        if !refresh.isEmpty {
+            Prefs.shared.refreshToken = refresh
+        }
+        if !pin.isEmpty {
+            JlqxApi.shared.pin = pin
+            Prefs.shared.pin = pin
+        }
+        Prefs.shared.account = "令牌登录"
+        account = "令牌登录"
+        isLoggedIn = true
+        show("令牌已保存")
+
+        Task { await scanAroundMe() }
+    }
+
+    // MARK: - 恢复登录（对齐 Android restoreLogin）
+    func restoreLogin() async {
+        guard !Prefs.shared.refreshToken.isEmpty else {
+            show("没有可用的续期凭证，请重新登录", ok: false)
+            return
+        }
+        loading = true
+        show("正在恢复登录…")
+        let ok = await JlqxApi.shared.tryRefreshToken()
+        loading = false
+        if ok {
+            isLoggedIn = true
+            show("登录已恢复，可以正常用车")
+        } else {
+            let why = JlqxApi.shared.lastRefreshError.isEmpty ? "续期凭证已失效" : JlqxApi.shared.lastRefreshError
+            show("恢复失败：\(why)。请在微信里登录一次小程序后重新粘贴令牌", ok: false)
+        }
+    }
+
+    // MARK: - 刷新账号信息
+    func refreshAccount() async {
+        let r = await JlqxApi.shared.personInfo()
+        guard r.success, let data = r.data else {
+            show(r.msg.isEmpty ? "刷新失败（\(r.code)）" : r.msg, ok: false)
+            return
+        }
+        if let nick = JlqxApi.shared.str(data, "nickname"), !nick.isEmpty {
+            account = nick
+            Prefs.shared.account = nick
+        }
+        if let sid = JlqxApi.shared.str(data, "serviceId"), !sid.isEmpty {
+            serviceId = sid
+            Prefs.shared.serviceId = sid
+        }
+        show("账号已刷新")
+    }
+
     // MARK: - 定位
     func scanAroundMe() async {
         Locator.shared.requestPermission()
