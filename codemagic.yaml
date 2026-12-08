@@ -1,0 +1,96 @@
+# Codemagic 构建配置
+# 免费版：500 分钟 macOS M2 / 月，不排队（GitHub Actions 免费 Mac 要抢机器）
+# 用法：codemagic.io 注册 → 连 GitHub 仓库 Heartmote/jlqx-ios → 选本文件 → Start build
+workflows:
+  # ---------- 出未签名 ipa（真机侧载用）----------
+  ios-ipa:
+    name: Build unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      vars:
+        XCODEGEN_VERSION: "2.49.0"
+    scripts:
+      - name: Install XcodeGen (prebuilt)
+        script: |
+          curl -sL -o /tmp/xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q -o /tmp/xcodegen.zip -d /tmp/xg
+          BIN=$(find /tmp/xg -type f -name xcodegen -perm +111 | head -1)
+          sudo cp "$BIN" /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
+          xcodegen --version
+          xcodegen generate
+      - name: Build unsigned .ipa
+        script: |
+          xcodebuild -project JlqxIOS.xcodeproj \
+            -scheme JlqxIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            -derivedDataPath build \
+            -quiet \
+            build
+          APP=$(find build -name 'JlqxIOS.app' -path '*Release-iphoneos*' | head -1)
+          echo "App: $APP"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          cd build/ipa && zip -q -r JlqxIOS-unsigned.ipa Payload
+          ls -la JlqxIOS-unsigned.ipa
+    artifacts:
+      - build/ipa/JlqxIOS-unsigned.ipa
+
+  # ---------- 出模拟器截图（看 UI 用）----------
+  ios-screenshot:
+    name: Simulator screenshot
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: latest
+      vars:
+        XCODEGEN_VERSION: "2.49.0"
+    scripts:
+      - name: Install XcodeGen (prebuilt)
+        script: |
+          curl -sL -o /tmp/xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q -o /tmp/xcodegen.zip -d /tmp/xg
+          BIN=$(find /tmp/xg -type f -name xcodegen -perm +111 | head -1)
+          sudo cp "$BIN" /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
+          xcodegen generate
+      - name: Build for Simulator
+        script: |
+          xcodebuild -project JlqxIOS.xcodeproj \
+            -scheme JlqxIOS \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build \
+            -quiet \
+            build
+      - name: Screenshot
+        script: |
+          SIMAPP=$(find build -name 'JlqxIOS.app' -path '*Debug-iphonesimulator*' | head -1)
+          echo "App: $SIMAPP"
+          # 优先 iPhone 16 Pro（有灵动岛，能验安全区）
+          DEV=$(xcrun simctl list devices available | grep -E 'iPhone 16 Pro \(' | head -1)
+          [ -z "$DEV" ] && DEV=$(xcrun simctl list devices available | grep -E 'iPhone 1[5-9] \(' | head -1)
+          [ -z "$DEV" ] && DEV=$(xcrun simctl list devices available | grep -m1 'iPhone')
+          UDID=$(echo "$DEV" | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          echo "Device: $DEV  UDID: $UDID"
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl privacy "$UDID" grant location-always com.jlqx.app 2>/dev/null || true
+          xcrun simctl install "$UDID" "$SIMAPP"
+          xcrun simctl launch "$UDID" com.jlqx.app
+          sleep 6
+          xcrun simctl io "$UDID" screenshot screenshot-login.png
+          mkdir -p build/shots && mv screenshot-login.png build/shots/
+          ls -la build/shots
+    artifacts:
+      - build/shots/*.png

@@ -4,8 +4,17 @@ on:
   push:
     branches: [ main ]
 
+# 新的推送自动取消上一次还没跑完的，避免排两次队
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODEGEN_VERSION: 2.49.0
+
 jobs:
-  build:
+  # ============ Job 1：真机 ipa（Release 构建，较慢）============
+  ipa:
     # macos-15 = arm64，免费额度长期容量紧张（官方 notice 明说 queue times 长），
     # 抢不到机器就报 "not acquired by Runner of type hosted"。改 intel 机型绕开。
     runs-on: macos-15-intel
@@ -13,10 +22,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Generate Xcode project (XcodeGen)
+      # 用预编译二进制替代 brew install（省 40~90 秒）
+      - name: Install XcodeGen (prebuilt)
         run: |
-          brew install xcodegen
-          xcodegen generate
+          curl -sL -o /tmp/xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q -o /tmp/xcodegen.zip -d /tmp/xg
+          # release 包内目录结构随版本略有差异，用 find 兜底
+          BIN=$(find /tmp/xg -type f -name xcodegen -perm +111 | head -1)
+          echo "xcodegen binary: $BIN"
+          sudo cp "$BIN" /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
 
       - name: Build unsigned .ipa (device)
         run: |
@@ -27,6 +47,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            -quiet \
             build
 
       - name: Package .ipa
@@ -34,13 +55,36 @@ jobs:
           APP=$(find ~/Library/Developer/Xcode/DerivedData -name 'JlqxIOS.app' -path '*Release-iphoneos*' | head -1)
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -r JlqxIOS-unsigned.ipa Payload
+          zip -q -r JlqxIOS-unsigned.ipa Payload
+          ls -la JlqxIOS-unsigned.ipa
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: JlqxIOS-unsigned
           path: JlqxIOS-unsigned.ipa
+
+  # ============ Job 2：模拟器截图（Debug 构建，与 Job 1 并行）============
+  screenshot:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen (prebuilt)
+        run: |
+          curl -sL -o /tmp/xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          unzip -q -o /tmp/xcodegen.zip -d /tmp/xg
+          # release 包内目录结构随版本略有差异，用 find 兜底
+          BIN=$(find /tmp/xg -type f -name xcodegen -perm +111 | head -1)
+          echo "xcodegen binary: $BIN"
+          sudo cp "$BIN" /usr/local/bin/xcodegen
+          sudo chmod +x /usr/local/bin/xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
 
       - name: Build for Simulator
         run: |
@@ -50,19 +94,32 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
+            -quiet \
             build
 
       - name: Screenshot in Simulator
         run: |
           SIMAPP=$(find ~/Library/Developer/Xcode/DerivedData -name 'JlqxIOS.app' -path '*Debug-iphonesimulator*' | head -1)
           echo "Simulator app: $SIMAPP"
-          UDID=$(xcrun simctl list devices available | grep -m1 'iPhone' | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
-          echo "Device UDID: $UDID"
+
+          # 优先挑 iPhone 16 Pro（有灵动岛，能验证安全区），没有就退到任意 iPhone
+          DEV=$(xcrun simctl list devices available \
+                | grep -E 'iPhone 16 Pro \(' | head -1)
+          [ -z "$DEV" ] && DEV=$(xcrun simctl list devices available | grep -E 'iPhone 1[5-9] \(' | head -1)
+          [ -z "$DEV" ] && DEV=$(xcrun simctl list devices available | grep -m1 'iPhone')
+          UDID=$(echo "$DEV" | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')
+          echo "Device: $DEV"
+          echo "UDID: $UDID"
+
           xcrun simctl boot "$UDID" 2>/dev/null || true
           xcrun simctl bootstatus "$UDID" -b
+
+          # 预置定位权限，免得弹窗挡住界面
+          xcrun simctl privacy "$UDID" grant location-always com.jlqx.app 2>/dev/null || true
+
           xcrun simctl install "$UDID" "$SIMAPP"
           xcrun simctl launch "$UDID" com.jlqx.app
-          sleep 12
+          sleep 6
           xcrun simctl io "$UDID" screenshot screenshot-login.png
           ls -la *.png
 

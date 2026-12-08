@@ -64,6 +64,10 @@ final class AppState: ObservableObject {
             centerLat = myLat
             centerLng = myLng
         }
+        // 冷启动先用上次的附近车辆填图，避免地图空白（对齐 Android restoreNearbyCache）
+        restoreNearbyCache()
+        // 启动自动刷新循环（对齐 Android startAutoRefreshLoop）
+        startAutoRefreshLoop()
     }
 
     func show(_ text: String, ok: Bool = true) {
@@ -257,6 +261,7 @@ final class AppState: ObservableObject {
         let list = await JlqxApi.shared.getCarsInGrid(serviceId: sid, centerLat: lat, centerLng: lng, fastMode: fast)
         nearbyLoading = false
         nearby = list
+        if !list.isEmpty { saveNearbyCache(list) }
         if list.isEmpty { show("附近暂无车辆") }
     }
 
@@ -537,6 +542,132 @@ final class AppState: ObservableObject {
                 desc: JlqxApi.shared.str(o, "desc") ?? "",
                 expireText: JlqxApi.shared.str(o, "expireText") ?? "",
                 remainTimes: JlqxApi.shared.int(o, "remain_times")
+            )
+        }
+    }
+
+    // MARK: - 骑行卡（对齐 Android loadCards）
+    func loadCards() async {
+        walletLoading = true
+        let cards = await JlqxApi.shared.myRidingCards(serviceId: serviceId)
+        if cards.success { myCards = parseCards(cards.rawData) }
+        let shop = await JlqxApi.shared.ridingCardShop(serviceId: serviceId)
+        if shop.success { shopCards = parseCards(shop.rawData) }
+        walletLoading = false
+    }
+
+    // MARK: - 清除提示（对齐 Android clearMessage）
+    func clearMessage() {
+        message = ""
+        messageOk = true
+    }
+
+    // MARK: - 令牌导出（对齐 Android exportToken）
+    /// 导出成 JSON，方便复制到另一台设备或备份
+    func exportToken() -> String {
+        var obj: [String: Any] = [:]
+        obj["accessToken"] = Prefs.shared.token
+        if !Prefs.shared.refreshToken.isEmpty { obj["refreshToken"] = Prefs.shared.refreshToken }
+        if !Prefs.shared.pin.isEmpty { obj["pin"] = Prefs.shared.pin }
+        if !Prefs.shared.serviceId.isEmpty { obj["serviceId"] = Prefs.shared.serviceId }
+        guard let data = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else {
+            return Prefs.shared.token
+        }
+        return text
+    }
+
+    // MARK: - 会话自愈（对齐 Android selfHealSession / ensureSession）
+    /// 打 personInfoV2 探活：令牌被顶掉会返回 00015，此时自动尝试续期
+    @discardableResult
+    func ensureSession() async -> Bool {
+        guard isLoggedIn else { return false }
+        let r = await JlqxApi.shared.personInfo()
+        if r.success { return true }
+        // 00015 = 其他设备登录，令牌已被顶掉
+        if r.code == "00015" || r.code == "401" {
+            return await selfHealSession()
+        }
+        return true
+    }
+
+    /// 令牌失效时尝试用 refreshToken 续期；失败则提示重新登录
+    @discardableResult
+    func selfHealSession() async -> Bool {
+        guard !Prefs.shared.refreshToken.isEmpty else {
+            show("登录已失效，请重新登录或粘贴令牌", ok: false)
+            return false
+        }
+        let ok = await JlqxApi.shared.tryRefreshToken()
+        if ok {
+            isLoggedIn = true
+            return true
+        }
+        show("登录已失效（\(JlqxApi.shared.lastRefreshError)），请重新登录", ok: false)
+        return false
+    }
+
+    // MARK: - 自动刷新循环（对齐 Android startAutoRefreshLoop）
+    /// 骑行中每 20 秒刷新一次附近车辆与骑行状态；未骑行时每 60 秒
+    private var autoRefreshTask: Task<Void, Never>?
+
+    func startAutoRefreshLoop() {
+        autoRefreshTask?.cancel()
+        autoRefreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let interval: UInt64 = self.riding ? 20 : 60
+                try? await Task.sleep(nanoseconds: interval * 1_000_000_000)
+                if Task.isCancelled { return }
+                guard self.isLoggedIn else { continue }
+                let lat = self.myLat != 0 ? self.myLat : self.centerLat
+                let lng = self.myLng != 0 ? self.myLng : self.centerLng
+                if lat != 0 && lng != 0 {
+                    await self.loadNearby(lat, lng, fast: true)
+                }
+                if self.riding {
+                    await self.syncMyRidingState(lat: lat, lng: lng)
+                }
+            }
+        }
+    }
+
+    func stopAutoRefreshLoop() {
+        autoRefreshTask?.cancel()
+        autoRefreshTask = nil
+    }
+
+    // MARK: - 附近车辆离线缓存（对齐 Android saveNearbyCache / restoreNearbyCache）
+    /// 冷启动时先用缓存填图，避免地图空白
+    func restoreNearbyCache() {
+        let raw = Prefs.shared.cachedNearby
+        guard !raw.isEmpty, let data = raw.data(using: .utf8) else { return }
+        guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        let list = arr.compactMap { o -> NearCar? in
+            guard let cid = o["carId"] as? String else { return nil }
+            return NearCar(
+                carId: cid,
+                lat: (o["lat"] as? Double) ?? 0,
+                lng: (o["lng"] as? Double) ?? 0,
+                battery: (o["battery"] as? Int) ?? 0,
+                mileage: (o["mileage"] as? Int) ?? 0,
+                distance: (o["distance"] as? Double) ?? 0
+            )
+        }
+        if !list.isEmpty { nearby = list }
+    }
+
+    func saveNearbyCache(_ list: [NearCar]) {
+        guard !list.isEmpty else { return }
+        let arr: [[String: Any]] = list.map {
+            ["carId": $0.carId, "lat": $0.lat, "lng": $0.lng,
+             "battery": $0.battery, "mileage": $0.mileage, "distance": $0.distance]
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: arr),
+           let text = String(data: data, encoding: .utf8) {
+            Prefs.shared.saveNearbySnapshot(
+                json: text,
+                at: Int64(Date().timeIntervalSince1970 * 1000)
             )
         }
     }

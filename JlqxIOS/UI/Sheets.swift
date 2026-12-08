@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // ===== 令牌登录弹窗（对齐 Android 登录令牌对话框）=====
 struct TokenSheet: View {
@@ -81,9 +82,39 @@ struct SettingsSheet: View {
                         Text(app.account.isEmpty ? "未登录" : app.account)
                             .foregroundColor(Theme.textSecondary)
                     }
+                    HStack {
+                        Text("登录状态")
+                        Spacer()
+                        Text(app.isLoggedIn ? "已登录" : "未登录")
+                            .foregroundColor(app.isLoggedIn ? Theme.success : Theme.textTertiary)
+                    }
                     Button("刷新账号") {
                         Task { await app.refreshAccount() }
                     }
+                    Button("检查会话（自愈）") {
+                        Task { await app.ensureSession() }
+                    }
+                }
+
+                // 令牌导出（对齐 Android exportToken）
+                Section("令牌") {
+                    Button("复制登录令牌") {
+                        UIPasteboard.general.string = app.exportToken()
+                        app.show("令牌已复制到剪贴板")
+                    }
+                    .disabled(!app.isLoggedIn)
+                }
+
+                Section("刷新") {
+                    HStack {
+                        Text("自动刷新")
+                        Spacer()
+                        Text(app.riding ? "骑行中 20 秒/次" : "60 秒/次")
+                            .foregroundColor(Theme.textTertiary)
+                    }
+                }
+
+                Section {
                     Button("退出登录", role: .destructive) {
                         app.logout()
                         dismiss()
