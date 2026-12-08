@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+
+# Xcode / XcodeGen 生成物
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+build/
+*.ipa
+Payload/
+
+# 用户签名相关（绝不提交）
+*.mobileprovision
+*.p12
+*.cer

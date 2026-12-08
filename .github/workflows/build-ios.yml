@@ -1,0 +1,43 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project (XcodeGen)
+        run: |
+          brew install xcodegen
+          cd JlqxIOS
+          xcodegen generate
+
+      - name: Build unsigned .ipa
+        run: |
+          cd JlqxIOS
+          xcodebuild -project JlqxIOS.xcodeproj \
+            -scheme JlqxIOS \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package .ipa
+        run: |
+          cd JlqxIOS
+          APP=$(find ~/Library/Developer/Xcode/DerivedData -name 'JlqxIOS.app' -path '*Release-iphoneos*' | head -1)
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -r JlqxIOS-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JlqxIOS-unsigned
+          path: JlqxIOS/JlqxIOS-unsigned.ipa

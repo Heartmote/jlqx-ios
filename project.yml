@@ -1,0 +1,25 @@
+name: JlqxIOS
+options:
+  bundleIdPrefix: com.jlqx
+  deploymentTarget:
+    iOS: '17.0'
+targets:
+  JlqxIOS:
+    type: application
+    platform: iOS
+    sources:
+      - JlqxIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jlqx.app
+        MARKETING_VERSION: 0.99
+        CURRENT_PROJECT_VERSION: 102
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 需要定位权限才能搜索附近车辆
+        INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: 需要定位权限才能搜索附近车辆
+        SWIFT_VERSION: '5.9'
+        TARGETED_DEVICE_FAMILY: '1'
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGNING_ALLOWED: 'NO'
