@@ -107,8 +107,21 @@ jobs:
           xcrun simctl privacy "$UDID" grant location-always com.jlqx.app 2>/dev/null || true
 
           xcrun simctl install "$UDID" "$SIMAPP"
-          xcrun simctl launch "$UDID" com.jlqx.app
-          sleep 6
+          xcrun simctl launch "$UDID" com.jlqx.app || echo "launch 返回非零"
+
+          # 等界面真正渲染出来再截：之前 sleep 6 秒截到全黑，
+          # run #8 用 12 秒是正常的。这里给到 18 秒并轮询进程存活。
+          for i in $(seq 1 18); do
+            sleep 1
+            if ! xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q com.jlqx.app; then
+              echo "App 进程在第 $i 秒消失（可能崩溃）"
+              break
+            fi
+          done
+
+          # 抓 App 自己的日志，崩溃原因一目了然
+          xcrun simctl spawn "$UDID" log show --last 60s --predicate 'process == "JlqxIOS"' --style compact 2>/dev/null | tail -40 || true
+
           xcrun simctl io "$UDID" screenshot screenshot-login.png
           ls -la *.png
 
