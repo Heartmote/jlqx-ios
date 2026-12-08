@@ -213,7 +213,7 @@ final class AppState: ObservableObject {
             show(mine ? "这是你正在骑的车" : "车辆信息已更新")
         } else {
             if r.code == "11027" {
-                car = nil
+                self.car = nil
                 show("该车已不可用（可能已被骑走或下线）", ok: false)
             } else {
                 show(r.msg.isEmpty ? "查车失败" : r.msg, ok: false)
