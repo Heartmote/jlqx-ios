@@ -65,16 +65,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install XcodeGen (prebuilt)
+      - name: Install XcodeGen
         run: |
-          curl -sL -o /tmp/xcodegen.zip \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
-          unzip -q -o /tmp/xcodegen.zip -d /tmp/xg
-          # release 包内目录结构随版本略有差异，用 find 兜底
-          BIN=$(find /tmp/xg -type f -name xcodegen -perm +111 | head -1)
-          echo "xcodegen binary: $BIN"
-          sudo cp "$BIN" /usr/local/bin/xcodegen
-          sudo chmod +x /usr/local/bin/xcodegen
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          export HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew install xcodegen
           xcodegen --version
 
       - name: Generate Xcode project
